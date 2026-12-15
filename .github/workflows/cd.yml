@@ -12,19 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
-
-      - name: Deploy to Cloud Run
-        id: deploy
-        uses: google-github-actions/deploy-cloudrun@v2
-        with:
-          service: quelpoke
-          region: europe-west1
-          image: europe-west1-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/ghcr/clnivys/quelpoke-nivys:latest
-          flags: '--allow-unauthenticated'
-
-      - name: Show Cloud Run URL
-        run: echo "Application en ligne sur ${{ steps.deploy.outputs.url }}"
+          host: 34.156.121.178
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            IMAGE="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]'):latest"
+            docker pull "$IMAGE"
+            docker stop quelpoke || true
+            docker rm quelpoke || true
+            docker run -d --name quelpoke --restart unless-stopped -p 80:8080 "$IMAGE"
