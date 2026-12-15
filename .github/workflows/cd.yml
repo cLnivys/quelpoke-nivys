@@ -1,0 +1,26 @@
+name: CD - Deploy quelpoke
+
+on:
+  workflow_run:
+    workflows: ["CI - Build Docker Image"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            IMAGE="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]'):latest"
+            docker pull "$IMAGE"
+            docker stop quelpoke || true
+            docker rm quelpoke || true
+            docker run -d --name quelpoke --restart unless-stopped -p 80:8080 "$IMAGE"
