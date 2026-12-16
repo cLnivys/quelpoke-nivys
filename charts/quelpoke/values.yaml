@@ -1,0 +1,18 @@
+replicaCount: 1
+
+image:
+  repository: europe-west1-docker.pkg.dev/cs-poc-hpzdycpiqjyvinhrczvlwcn/quelpoke-jeanluc/quelpoke
+  tag: latest
+  pullPolicy: Always
+
+service:
+  port: 8089
+  targetPort: 8080
+
+gateway:
+  name: external-http-gateway
+  namespace: infra
+
+httproute:
+  hostname: quelpoke.copy-paste.pro
+  path: /clementf
