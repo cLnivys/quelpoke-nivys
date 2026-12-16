@@ -1,0 +1,19 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: quelpoke
+  namespace: clementf
+spec:
+  parentRefs:
+    - name: external-http-gateway
+      namespace: infra
+  hostnames:
+    - "clementf.quelpoke.example.com"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: quelpoke
+          port: 80
