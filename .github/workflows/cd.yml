@@ -12,9 +12,6 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -27,8 +24,15 @@ jobs:
           location: ${{ vars.GKE_LOCATION }}
           project_id: ${{ vars.GCP_PROJECT_ID }}
 
-      - name: Deploy to GKE
+      - name: Deploy with Helm
         run: |
-          kubectl apply -f k8s/
-          kubectl rollout restart deployment/quelpoke -n ${{ vars.K8S_NAMESPACE }}
-          kubectl rollout status deployment/quelpoke -n ${{ vars.K8S_NAMESPACE }} --timeout=180s
+          gcloud auth print-access-token | helm registry login \
+            -u oauth2accesstoken \
+            --password-stdin europe-west1-docker.pkg.dev
+
+          helm upgrade --install quelpoke \
+            oci://europe-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/quelpoke-jeanluc/quelpoke \
+            --version 0.1.0 \
+            -n ${{ vars.K8S_NAMESPACE }} \
+            --set image.tag=${{ github.event.workflow_run.head_sha || 'latest' }} \
+            --wait --timeout 3m
