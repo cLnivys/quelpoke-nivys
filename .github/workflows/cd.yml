@@ -4,14 +4,43 @@ on:
   workflow_run:
     workflows: ["CI - Build Docker Image"]
     types: [completed]
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Commit SHA de l'image à déployer"
+        required: true
+      app_version:
+        description: "Valeur de VERSION affichée (ex: v1.0.0 ou SHA court)"
+        required: true
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.head_branch == 'main' ||
+        startsWith(github.event.workflow_run.head_branch, 'v')))
     steps:
+      - name: Determine image tag and displayed version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            IMAGE_TAG="${{ inputs.image_tag }}"
+            APP_VERSION="${{ inputs.app_version }}"
+          else
+            IMAGE_TAG="${{ github.event.workflow_run.head_sha }}"
+            HEAD_REF="${{ github.event.workflow_run.head_branch }}"
+            if [[ "$HEAD_REF" == v* ]]; then
+              APP_VERSION="$HEAD_REF"
+            else
+              APP_VERSION="${IMAGE_TAG:0:7}"
+            fi
+          fi
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Déploiement image=$IMAGE_TAG | VERSION=$APP_VERSION"
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -32,7 +61,26 @@ jobs:
 
           helm upgrade --install quelpoke \
             oci://europe-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/quelpoke-jeanluc/quelpoke \
-            --version 0.1.0 \
+            --version 0.2.0 \
             -n ${{ vars.K8S_NAMESPACE }} \
-            --set image.tag=${{ github.event.workflow_run.head_sha || 'latest' }} \
+            --set image.tag=${{ steps.meta.outputs.image_tag }} \
+            --set app.version=${{ steps.meta.outputs.app_version }} \
             --wait --timeout 3m
+
+      - name: Smoke test public endpoint
+        run: |
+          URL="https://quelpoke.copy-paste.pro/clementf"
+          EXPECTED="${{ steps.meta.outputs.app_version }}"
+          for i in $(seq 1 12); do
+            BODY=$(curl -sS -m 5 -w "\n%{http_code}" "$URL" || true)
+            CODE=$(echo "$BODY" | tail -n1)
+            CONTENT=$(echo "$BODY" | sed '$d')
+            if [ "$CODE" = "200" ] && echo "$CONTENT" | grep -q "$EXPECTED"; then
+              echo "Smoke test OK ($CODE) - version '$EXPECTED' détectée sur $URL"
+              exit 0
+            fi
+            echo "Tentative $i/12 : HTTP $CODE (version attendue: $EXPECTED) - nouvel essai dans 5s..."
+            sleep 5
+          done
+          echo "ERREUR : Smoke test échoué sur $URL (attendu HTTP 200 + '$EXPECTED')"
+          exit 1
