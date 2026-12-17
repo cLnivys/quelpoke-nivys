@@ -1,0 +1,25 @@
+name: "Quelpoke Smoke Test"
+description: "Vérifie que l'endpoint public répond HTTP 200 et affiche la version attendue"
+inputs:
+  url:
+    description: "URL publique à tester"
+    required: true
+  expected_version:
+    description: "Chaîne de version attendue dans la réponse HTML"
+    required: true
+  retries:
+    description: "Nombre maximal de tentatives"
+    required: false
+    default: "12"
+  delay:
+    description: "Délai en secondes entre deux tentatives"
+    required: false
+    default: "5"
+runs:
+  using: "docker"
+  image: "Dockerfile"
+  args:
+    - ${{ inputs.url }}
+    - ${{ inputs.expected_version }}
+    - ${{ inputs.retries }}
+    - ${{ inputs.delay }}

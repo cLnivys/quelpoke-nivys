@@ -6,30 +6,38 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+env:
+  IMAGE: europe-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/quelpoke-jeanluc/quelpoke
+
 jobs:
-  build-and-push:
+  build-scan-push:
     runs-on: ubuntu-latest
-    env:
-      IMAGE_BASE: ${{ vars.ARTIFACT_LOCATION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.ARTIFACT_REPO_ID }}/quelpoke
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Build Docker image locally
+        run: |
+          docker build -t "${IMAGE}:${{ github.sha }}" .
+          docker images "${IMAGE}:${{ github.sha }}"
+
+      - name: Scan image for vulnerabilities (Trivy pinned by SHA)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: "${{ env.IMAGE }}:${{ github.sha }}"
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "CRITICAL,HIGH"
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
-
       - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ vars.ARTIFACT_LOCATION }}-docker.pkg.dev --quiet
+        run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
-      - name: Build, tag and push Docker image
-        run: |
-          docker build -t quelpoke:${{ github.sha }} .
-          docker tag quelpoke:${{ github.sha }} "${IMAGE_BASE}:${{ github.sha }}"
-          docker tag quelpoke:${{ github.sha }} "${IMAGE_BASE}:latest"
-          docker push "${IMAGE_BASE}:${{ github.sha }}"
-          docker push "${IMAGE_BASE}:latest"
+      - name: Push immutable SHA image
+        run: docker push "${IMAGE}:${{ github.sha }}"
