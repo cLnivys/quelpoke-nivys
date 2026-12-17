@@ -68,6 +68,8 @@ jobs:
             -n ${{ vars.K8S_NAMESPACE }} \
             --set image.tag=${{ steps.meta.outputs.image_tag }} \
             --set app.version=${{ steps.meta.outputs.app_version }} \
+            --server-side=true \
+            --force-conflicts \
             --wait --timeout 3m
 
       - name: Smoke test public endpoint
