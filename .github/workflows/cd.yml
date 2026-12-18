@@ -57,6 +57,7 @@ jobs:
           project_id: ${{ vars.GCP_PROJECT_ID }}
 
       - name: Deploy with Helm
+        id: helm_deploy
         run: |
           gcloud auth print-access-token | helm registry login \
             -u oauth2accesstoken \
@@ -70,7 +71,8 @@ jobs:
             --set app.version=${{ steps.meta.outputs.app_version }} \
             --server-side=true \
             --force-conflicts \
-            --wait --timeout 3m
+            --rollback-on-failure \
+            --timeout 3m
 
       - name: Smoke test public endpoint
         uses: ./.github/actions/smoke-test
@@ -79,3 +81,14 @@ jobs:
           expected_version: ${{ steps.meta.outputs.app_version }}
           retries: "12"
           delay: "5"
+
+      - name: Auto-rollback on smoke test failure
+        if: failure() && steps.helm_deploy.outcome == 'success'
+        run: |
+          echo "Smoke test échoué : rollback automatique vers la révision précédente"
+          helm rollback quelpoke \
+            -n ${{ vars.K8S_NAMESPACE }} \
+            --server-side=true \
+            --force-conflicts \
+            --wait \
+            --timeout 2m
